@@ -1,0 +1,14 @@
+{
+  "name": "phylo_tree_lab",
+  "version": "1.0.0",
+  "description": "Phylogenetic tree inference from first principles in zero dependency JavaScript",
+  "type": "module",
+  "main": "src/index.js",
+  "bin": { "phylo": "bin/phylo.js" },
+  "scripts": {
+    "test": "node --test",
+    "demo": "node examples/felsenstein_zone.js"
+  },
+  "engines": { "node": ">=20" },
+  "license": "MIT"
+}
