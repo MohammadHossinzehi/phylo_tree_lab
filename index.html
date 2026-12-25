@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>phylo_tree_lab</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; color: #1f2a37; background: #f6f5f1; margin: 0 auto; max-width: 1180px; padding: 24px; }
+  h1 { font-size: 22px; margin: 0; }
+  main { display: grid; grid-template-columns: minmax(260px, 360px) 1fr; gap: 24px; margin-top: 18px; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  section { background: #fff; border: 1px solid #dedbd2; border-radius: 6px; padding: 16px; min-width: 0; }
+  label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  input, select { font: inherit; width: 130px; box-sizing: border-box; }
+  textarea { width: 100%; height: 220px; box-sizing: border-box; font: 11px/1.4 ui-monospace, monospace; white-space: pre; }
+  button { font: inherit; padding: 6px 14px; margin: 4px 6px 12px 0; cursor: pointer; }
+  svg { max-width: 100%; height: auto; }
+  #newick { font: 12px ui-monospace, monospace; overflow-wrap: anywhere; color: #596575; }
+</style>
+</head>
+<body>
+<h1>phylo_tree_lab</h1>
+<div>Simulate sequence evolution, then try to get the tree back. Everything runs in this page.</div>
+<main>
+  <section>
+    <label>Taxa <input id="taxa" type="number" min="4" max="40" value="12"></label>
+    <label>Sites <input id="sites" type="number" min="20" max="5000" value="600"></label>
+    <label>Seed <input id="seed" type="number" value="7"></label>
+    <button id="simulate">Simulate</button>
+    <textarea id="aln" spellcheck="false" aria-label="Alignment, FASTA or PHYLIP"></textarea>
+    <label>Method <select id="method"><option value="ml">ML</option><option value="nj">BIONJ</option><option value="upgma">UPGMA</option></select></label>
+    <label>Model <select id="model"><option>HKY+G4</option><option>JC</option><option>K80</option><option>HKY</option><option>GTR</option><option>GTR+G4</option></select></label>
+    <label>Bootstrap (BIONJ) <input id="boot" type="number" min="0" max="500" value="100"></label>
+    <button id="run">Infer tree</button>
+  </section>
+  <section>
+    <div id="status" role="status">Ready.</div>
+    <div id="tree"></div>
+    <div id="newick"></div>
+  </section>
+</main>
+<script type="module">
+import * as P from './src/index.js';
+
+const $ = (id) => document.getElementById(id);
+let truth = null;
+let simulated = '';
+
+function simulate() {
+  const clamp = (id) => Math.min($(id).max, Math.max($(id).min, Math.round(+$(id).value) || 0));
+  const rng = P.mulberry32(+$('seed').value);
+  truth = P.randomTree(clamp('taxa'), rng);
+  const model = new P.Model('HKY+G4', { freqs: [0.3, 0.2, 0.2, 0.3], kappa: 4, alpha: 0.5 });
+  $('aln').value = simulated = P.simulateAlignment(truth, model, clamp('sites'), rng).toFasta();
+}
+
+function infer() {
+  const t0 = performance.now();
+  const aln = P.parseAlignment($('aln').value);
+  const rng = P.mulberry32(1);
+  const method = $('method').value;
+  let note = '';
+  let tree;
+  let rooted = null;
+  if (method === 'ml') {
+    const r = P.inferML(aln, $('model').value);
+    tree = r.tree;
+    note = r.model.name + ', lnL ' + r.lnL.toFixed(3) + ', BIC ' + r.bic.toFixed(1);
+  } else {
+    const dm = P.distanceMatrix(aln, 'K80');
+    if (method === 'upgma') { rooted = P.upgma(dm); tree = P.nestedToTree(rooted); }
+    else tree = P.neighbourJoining(dm, { bionj: true });
+    note = method.toUpperCase() + ' on K80 distances';
+  }
+  const reps = Math.min(500, Math.round(+$('boot').value) || 0);
+  if (reps > 0 && !rooted) P.annotateSupport(tree, P.bootstrap(aln, { replicates: reps, rng }));
+  if (truth && $('aln').value === simulated) {
+    note += ', Robinson Foulds distance to the true tree ' + P.robinsonFoulds(tree, truth).distance;
+  }
+  $('tree').innerHTML = P.toSVG(rooted ?? tree.midpointRoot());
+  $('newick').textContent = tree.toNewick();
+  $('status').textContent = note + ' (' + Math.round(performance.now() - t0) + ' ms)';
+}
+
+function run() {
+  $('status').textContent = 'Working...';
+  setTimeout(() => {
+    try { infer(); } catch (err) { $('status').textContent = 'Error: ' + err.message; }
+  }, 30);
+}
+
+$('simulate').onclick = () => { simulate(); run(); };
+$('run').onclick = run;
+simulate();
+run();
+</script>
+</body>
+</html>
